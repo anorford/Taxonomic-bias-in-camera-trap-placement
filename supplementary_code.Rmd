@@ -1,0 +1,686 @@
+---
+title: "supplement_V2"
+output: html_document
+date: "2026-08-05"
+---
+
+```{r}
+library(iNEXT)
+library(dplyr)
+library(tidyr)
+library(lubridate)
+library(purrr)
+library(stringr)
+library(forcats)
+library(vegan)
+```
+
+***Species accumulation curves***
+
+Riparian vs. non-riparian 
+
+```{r}
+#Read in incidence frequency tables for riparian vs. non-riparian sites
+frequency_riparian <- read.csv("frequency_riparian.csv")
+frequency_non_riparian <- read.csv("frequency_non_riparian.csv")
+```
+
+```{r}
+#Combine these two dataframes and make them into a list of numeric vectors
+frequency_riparian <- frequency_riparian[,2]
+frequency_non_riparian <- frequency_non_riparian[,2]
+frequency_reserve <- list(frequency_riparian = frequency_riparian, frequency_non_riparian = frequency_non_riparian)
+```
+
+```{r}
+##Coverage-based interpolation
+
+set.seed(100)
+
+#Find the minimum maximum coverage of the two treatments and round down
+info_coverage <- DataInfo(frequency_reserve, datatype = "incidence_freq")
+rownames(info_coverage) <- names(frequency_reserve)
+
+#Find which treatment has the lesser coverage
+min_coverage_index <- which.min(info_coverage$SC)
+
+#Save the exact value of this coverage
+min_coverage <- as.numeric(info_coverage$SC[min_coverage_index])
+
+#Interpolate to this point 
+result_reserve <- estimateD(frequency_reserve, q = 0, datatype = "incidence_freq", base = "coverage", level = min_coverage, nboot = 200)
+```
+
+Water vs. non-water
+
+```{r}
+##Read in raw data for placement experiment
+water_non_water_raw <- read.csv("water_non_water.csv")
+```
+
+```{r}
+##Make incidence frequency tables for water and non-water data
+#Count the number of each species for water and non-water cameras
+frequency <- water_non_water_raw %>%
+  filter(!is.na(species)) %>%
+  count(treatment, species) %>%
+  pivot_wider(names_from = treatment, values_from = n, values_fill = 0)
+
+#Separate out into water and non-water numeric vectors
+frequency_water <- frequency$water
+frequency_non_water <- frequency$non_water
+
+#Add sampling effort (number of camera trap days) to the beginning of each vector
+frequency_water <- c(212, frequency_water)
+frequency_non_water <- c(236, frequency_non_water)
+
+#Remove 0's from these vectors
+frequency_water <- frequency_water[frequency_water != 0]
+frequency_non_water <- frequency_non_water[frequency_non_water != 0]
+
+#Make them into a list of numeric vectors
+frequency_placement <- list(frequency_water = frequency_water, frequency_non_water = frequency_non_water)
+```
+
+```{r}
+##Coverage-based interpolation
+
+set.seed(100)
+
+#Find the minimum maximum coverage of the two treatments and round down
+info_coverage <- DataInfo(frequency_placement, datatype = "incidence_freq")
+rownames(info_coverage) <- names(frequency_placement)
+
+#Find which treatment has the lesser coverage
+min_coverage_index <- which.min(info_coverage$SC)
+
+#Save the exact value of this coverage
+min_coverage <- as.numeric(info_coverage$SC[min_coverage_index])
+
+#Interpolate to this point 
+result_placement <- estimateD(frequency_placement, q = 0, datatype = "incidence_freq", base = "coverage", level = min_coverage, nboot = 200)
+```
+
+***Capture rates***
+
+Riparian vs. non-riparian
+
+```{r}
+##Read in data on overall capture rate
+capture_rate_all_reserve <- read.csv("capture_rate_all_reserve.csv")
+```
+
+```{r}
+##Test for normality 
+
+set.seed(100)
+
+ks.test(capture_rate_all_reserve$avg_capture_rate, "pnorm")
+
+#Not normally distributed
+```
+
+```{r}
+##Compare overall capture rate in riparian vs. non-riparian zones using Mann-Whitney test (non-parametric)
+
+set.seed(100)
+
+#Do a Mann-Whitney U-test
+mann_whitney <- function(df,x){
+  
+  #Create vectors of capture rates for each habitat type
+  capture_rate_vectors <- split(df$avg_capture_rate, df$habitat)
+  
+  #Save the two vectors separately
+  riparian <- capture_rate_vectors[["riparian"]]
+  non_riparian <- capture_rate_vectors[["non_riparian"]]
+  
+  result <- wilcox.test(riparian, non_riparian)
+  mean_riparian <- mean(riparian)
+  mean_non_riparian <- mean(non_riparian)
+  
+  list(wilcox = result, mean_riparian = mean_riparian, mean_non_riparian = mean_non_riparian, capture_rate_vectors = capture_rate_vectors, riparian = riparian, non_riparian = non_riparian)
+}
+
+results_all_reserve <- mann_whitney(capture_rate_all_reserve)
+```
+
+```{r}
+##Read in species-specific capture rate data
+tapir_capture_rate_reserve <- read.csv("tapir_capture_rate_reserve.csv")
+agouti_capture_rate_reserve <- read.csv("agouti_capture_rate_reserve.csv")
+peccary_capture_rate_reserve <- read.csv("peccary_capture_rate_reserve.csv")
+paca_capture_rate_reserve <- read.csv("paca_capture_rate_reserve.csv")
+```
+
+```{r}
+##Test for normality 
+
+set.seed(100)
+
+#Create a list of the 4  dfs
+five_species_reserve <- list(
+  tapir = tapir_capture_rate_reserve,
+  agouti = agouti_capture_rate_reserve,
+  peccary = peccary_capture_rate_reserve,
+  paca = paca_capture_rate_reserve
+)
+
+#Run KS test on each species capture rate df
+ks_results <- lapply(five_species_reserve, function(df){
+  ks.test(df$avg_capture_rate, "pnorm")
+})
+
+#None are normally distributed
+```
+
+```{r}
+##Compare capture rate of five most common species in riparian vs. non-riparian zones using Mann-Whitney test (non-parametric)
+
+set.seed(100)
+
+tapir_reserve_results <- mann_whitney(tapir_capture_rate_reserve)
+agouti_reserve_results <- mann_whitney(agouti_capture_rate_reserve)
+peccary_reserve_results <- mann_whitney(peccary_capture_rate_reserve)
+paca_reserve_results <- mann_whitney(paca_capture_rate_reserve)
+```
+
+Water vs. non-water
+
+```{r}
+##Prepare df for analysis for cameras with continuous recording 
+#Remove unpaired/broken cameras
+water_non_water <- water_non_water_raw %>%
+  filter(!is.na(trial))
+
+#Put the cameras for which there was not continuous recording in a separate df from which capture rates can be manually calculated. These include: trial 5 non_water and trial 16 water.
+water_non_water_non_continuous <- water_non_water %>%
+  filter(trial == "5" & treatment == "non_water" | trial == "16" & treatment == "water")
+water_non_water_continuous <- anti_join(water_non_water, water_non_water_non_continuous)
+
+#Label each capture with its day number
+capture_rate <- water_non_water_continuous %>%
+  
+  #Parse dates
+  mutate(
+    start = ymd(start_date) + hm(start_time),
+    end = ymd(end_date) + hm(end_time),
+    capture_date_time = ymd_hms(
+      paste(date, time),
+      
+      #Addresses changes in time formatting that Excel may have introduced
+      truncated = 3
+    ),
+    day_number = floor(as.numeric(difftime(capture_date_time, start, units = "days"))) + 1
+  )
+
+#Count the number of captures per day
+count <- capture_rate %>%
+  filter(!is.na(day_number)) %>%
+  count(trial, treatment, day_number, name = "captures")
+
+#Create a grid of the days each camera was deployed
+days_deployed <- capture_rate %>%
+  distinct(trial, treatment, start, end) %>%
+  mutate(
+    number_days = ceiling(as.numeric(difftime(end, start, units = "days"))),
+    day_number = map(number_days, ~ seq_len(.x))
+  ) %>%
+    select(-start, -end, -number_days) %>%
+    unnest(day_number)
+  
+#Bring the counts for each camera trap day into the grid and fill days with no captures with 0's
+capture_rate_placement <- days_deployed %>%
+  left_join(count, by = c("trial", "treatment", "day_number")) %>%
+  mutate(captures = replace_na(captures, 0))
+```
+
+```{r}
+##Manually add in capture rates for cameras for which recordings were not continuous
+#Manually calculated capture rates
+capture_rate_non_continuous <- tribble(
+  ~trial, ~treatment, ~day_number, ~captures,
+  5, "non_water", 1, 0,
+  5, "non_water", 2, 0,
+  5, "non_water", 3, 0,
+  5, "non_water", 4, 0,
+  5, "non_water", 5, 0,
+  5, "non_water", 6, 3,
+  5, "non_water", 7, 2,
+  5, "non_water", 8, 0,
+  5, "non_water", 9, 3,
+  5, "non_water", 10, 1,
+  5, "non_water", 11, 0,
+  16, "water", 1, 2,
+  16, "water", 2, 0,
+  16, "water", 3, 0,
+  16, "water", 4, 1,
+  16, "water", 5, 1,
+  16, "water", 6, 0,
+  16, "water", 7, 0,
+  16, "water", 8, 0,
+  16, "water", 9, 1,
+  16, "water", 10, 0,
+  16, "water", 11, 0
+)
+
+#Add to other capture rates
+capture_rate_placement <- capture_rate_placement %>%
+  bind_rows(capture_rate_non_continuous)
+```
+
+```{r}
+##Test for normal distribution of difference between pairs
+#Make an id combining trial and treatment
+capture_rate_placement$trial_id <- paste0(capture_rate_placement$trial, capture_rate_placement$treatment) 
+
+#Calculate average capture rate for each camera
+avg_capture <- aggregate(captures ~ trial_id, data = capture_rate_placement, FUN = mean) 
+
+#Extract treatment
+avg_capture$treatment <- str_extract(avg_capture$trial_id, "[A-Za-z]+") 
+
+#Extract trial
+avg_capture$trial <- str_extract(avg_capture$trial_id, "[0-9]+") 
+
+#Make trial numeric
+avg_capture$trial <- as.numeric(avg_capture$trial) 
+
+#Find the difference between average capture rate for water and non-water cameras for each trial
+difference_capture <- avg_capture %>% 
+  group_by(trial, treatment) %>% 
+  summarise(mean_avg = mean(captures), .groups="drop") %>% 
+  pivot_wider(names_from = treatment, values_from = mean_avg) %>% 
+  mutate(difference = non - water)
+
+#Test for normality
+
+set.seed(100)
+
+ks.test(difference_capture$difference, "pnorm")
+
+#Not normally distributed
+```
+
+```{r}
+##Wilcoxon Signed-Rank Test
+
+set.seed(100)
+
+#Remove trials with no captures
+difference_capture <- difference_capture %>% filter(rowSums(select(., non, water, difference) == 0) < 3)
+
+#Run test
+results_all_placement <- wilcox.test(difference_capture$non, difference_capture$water, paired=TRUE)
+```
+
+```{r}
+##Prepare df for analysis for cameras with continuous recording for the five most-sighted species
+#Make a list of the species
+species_list <- c("Tapirus terrestris", "Dasyprocta fuliginosa", "Pecari tajacu", "Cuniculus paca")
+
+#Create a grid of all the days of the experiment
+deployment_grid <- water_non_water_continuous %>%
+  mutate(
+    start = ymd(start_date) + hm(start_time),
+    end = ymd(end_date) + hm(end_time)
+  ) %>%
+  distinct(trial, treatment, start, end) %>%
+  mutate(
+    number_days = ceiling(as.numeric(difftime(end, start, units = "days"))),
+    day_number = map(number_days, ~seq_len(.x))
+  ) %>%
+  select(trial, treatment, day_number) %>%
+  unnest(day_number)
+
+#For each species, make a grid with # captures/day and add that the deployment_grid
+species_grids <- map(species_list, function(sp){
+  
+  #Count the number of captures per day
+  number_captures <- water_non_water_continuous %>%
+    filter(species == sp) %>%
+    mutate(
+      start = ymd(start_date) + hm(start_time),
+      end = ymd(end_date) + hm(end_time),
+      capture_date_time = ymd_hms(
+        paste(date, time),
+        truncated = 3
+      ),
+      day_number = floor(as.numeric(difftime(capture_date_time, start, units = "days"))) +1
+    ) %>%
+    filter(!is.na(day_number)) %>%
+    count(trial, treatment, day_number, name = "avg_capture_rate")
+  
+  #Add these counts to the deployment_grid
+  deployment_grid %>%
+    left_join(number_captures, by = c("trial", "treatment", "day_number")) %>%
+    mutate(avg_capture_rate = replace_na(avg_capture_rate, 0))
+})
+
+#Name the species grids after the species in the species list
+names(species_grids) <- species_list
+```
+
+```{r}
+##Manually add in capture rates for cameras for which recordings were not continuous
+#Save each grid with the animal name
+tapir_capture_rate_placement <- species_grids[["Tapirus terrestris"]]
+agouti_capture_rate_placement <- species_grids[["Dasyprocta fuliginosa"]]
+peccary_capture_rate_placement <- species_grids[["Pecari tajacu"]]
+paca_capture_rate_placement <- species_grids[["Cuniculus paca"]]
+
+#Tapir
+#Manually calculated capture rates
+tapir_capture_rate_non_continuous <- tribble(
+  ~trial, ~treatment, ~day_number, ~avg_capture_rate,
+  5, "non_water", 1, 0,
+  5, "non_water", 2, 0,
+  5, "non_water", 3, 0,
+  5, "non_water", 4, 0,
+  5, "non_water", 5, 0,
+  5, "non_water", 6, 0,
+  5, "non_water", 7, 0,
+  5, "non_water", 8, 0,
+  5, "non_water", 9, 0,
+  5, "non_water", 10, 0,
+  5, "non_water", 11, 0,
+  16, "water", 1, 2,
+  16, "water", 2, 0,
+  16, "water", 3, 0,
+  16, "water", 4, 1,
+  16, "water", 5, 1,
+  16, "water", 6, 0,
+  16, "water", 7, 0,
+  16, "water", 8, 0,
+  16, "water", 9, 0,
+  16, "water", 10, 0,
+  16, "water", 11, 0
+)
+
+#Add to other capture rates
+tapir_capture_rate_placement <- tapir_capture_rate_placement %>%
+  bind_rows(tapir_capture_rate_non_continuous)
+
+#Agouti
+#Manually calculated capture rates
+agouti_capture_rate_non_continuous <- tribble(
+  ~trial, ~treatment, ~day_number, ~avg_capture_rate,
+  5, "non_water", 1, 0,
+  5, "non_water", 2, 0,
+  5, "non_water", 3, 0,
+  5, "non_water", 4, 0,
+  5, "non_water", 5, 0,
+  5, "non_water", 6, 1,
+  5, "non_water", 7, 1,
+  5, "non_water", 8, 0,
+  5, "non_water", 9, 1,
+  5, "non_water", 10, 0,
+  5, "non_water", 11, 0,
+  16, "water", 1, 0,
+  16, "water", 2, 0,
+  16, "water", 3, 0,
+  16, "water", 4, 0,
+  16, "water", 5, 0,
+  16, "water", 6, 0,
+  16, "water", 7, 0,
+  16, "water", 8, 0,
+  16, "water", 9, 0,
+  16, "water", 10, 0,
+  16, "water", 11, 0
+)
+
+#Add to other capture rates
+agouti_capture_rate_placement <- agouti_capture_rate_placement %>%
+  bind_rows(agouti_capture_rate_non_continuous)
+
+#Peccary
+#Manually calculated capture rates
+peccary_capture_rate_non_continuous <- tribble(
+  ~trial, ~treatment, ~day_number, ~avg_capture_rate,
+  5, "non_water", 1, 0,
+  5, "non_water", 2, 0,
+  5, "non_water", 3, 0,
+  5, "non_water", 4, 0,
+  5, "non_water", 5, 0,
+  5, "non_water", 6, 0,
+  5, "non_water", 7, 0,
+  5, "non_water", 8, 0,
+  5, "non_water", 9, 0,
+  5, "non_water", 10, 0,
+  5, "non_water", 11, 0,
+  16, "water", 1, 0,
+  16, "water", 2, 0,
+  16, "water", 3, 0,
+  16, "water", 4, 0,
+  16, "water", 5, 0,
+  16, "water", 6, 0,
+  16, "water", 7, 0,
+  16, "water", 8, 0,
+  16, "water", 9, 0,
+  16, "water", 10, 0,
+  16, "water", 11, 0
+)
+
+#Add to other capture rates
+peccary_capture_rate_placement <- peccary_capture_rate_placement %>%
+  bind_rows(peccary_capture_rate_non_continuous)
+
+#Paca
+#Manually calculated capture rates
+paca_capture_rate_non_continuous <- tribble(
+  ~trial, ~treatment, ~day_number, ~avg_capture_rate,
+  5, "non_water", 1, 0,
+  5, "non_water", 2, 0,
+  5, "non_water", 3, 0,
+  5, "non_water", 4, 0,
+  5, "non_water", 5, 0,
+  5, "non_water", 6, 0,
+  5, "non_water", 7, 0,
+  5, "non_water", 8, 0,
+  5, "non_water", 9, 0,
+  5, "non_water", 10, 1,
+  5, "non_water", 11, 0,
+  16, "water", 1, 0,
+  16, "water", 2, 0,
+  16, "water", 3, 0,
+  16, "water", 4, 0,
+  16, "water", 5, 0,
+  16, "water", 6, 0,
+  16, "water", 7, 0,
+  16, "water", 8, 0,
+  16, "water", 9, 0,
+  16, "water", 10, 0,
+  16, "water", 11, 0
+)
+
+#Add to other capture rates
+paca_capture_rate_placement <- paca_capture_rate_placement %>%
+  bind_rows(paca_capture_rate_non_continuous)
+```
+
+```{r}
+##Test for normal distribution of difference between pairs
+#Make a list of the dfs for each species
+species_capture_rates <- c("tapir_capture_rate_placement", "agouti_capture_rate_placement", "peccary_capture_rate_placement", "paca_capture_rate_placement")
+
+#Make vector to store results
+ks_test_results <- vector("list", length(species_capture_rates))
+names(ks_test_results) <- species_capture_rates
+results <- data.frame(
+  data_frame = species_capture_rates,
+  statistic = NA_real_,
+  p_value = NA_real_
+)
+
+set.seed(100)
+
+for(i in seq_along(species_capture_rates)){
+  
+  #Determine the current data frame
+  df <- get(species_capture_rates[i])
+  
+  #Make an id combining trial and treatment
+  df$trial_id <- paste0(df$trial, df$treatment)
+  
+  #Calculate average capture rate for each camera
+  avg_capture <- aggregate(avg_capture_rate ~ trial_id, data = df, FUN = mean)
+  
+  #Extract treatment
+  avg_capture$treatment <- str_extract(avg_capture$trial_id, "[A-Za-z]+")
+  
+  #Extract trial
+  avg_capture$trial <- as.numeric(str_extract(avg_capture$trial_id, "[0-9]+"))
+  
+  #Find the difference between average capture rate for water and non-water cameras for each trial
+  difference_capture <- avg_capture %>%
+    group_by(trial, treatment) %>%
+    summarize(mean_avg = mean(avg_capture_rate), .groups = "drop") %>%
+    pivot_wider(names_from = treatment, values_from = mean_avg) %>%
+    mutate(difference = non - water)
+  
+  #Save each of these difference_capture dfs for running the statistical test on the difference between pairs later
+  assign(paste0("difference_capture_", c("tapir", "agouti", "peccary", "paca")[i]), difference_capture)
+  
+  #Test for normality
+  ks_test_results[[i]] <- ks.test(difference_capture$difference, "pnorm")
+}
+
+ks_test_results
+
+#Not normally distributed
+```
+
+```{r}
+##Wilcoxon Signed-Rank Test
+
+set.seed(100)
+
+#Remove trials with no captures
+difference_capture_tapir <- difference_capture_tapir %>% filter(rowSums(select(., non, water, difference) == 0) < 3)
+
+#Run test
+results_tapir_placement <- wilcox.test(difference_capture_tapir$non, difference_capture_tapir$water, paired=TRUE)
+results_tapir_placement
+
+difference_capture_agouti <- difference_capture_agouti %>% filter(rowSums(select(., non, water, difference) == 0) < 3)
+results_agouti_placement <- wilcox.test(difference_capture_agouti$non, difference_capture_agouti$water, paired=TRUE)
+results_agouti_placement
+
+difference_capture_peccary <- difference_capture_peccary %>% filter(rowSums(select(., non, water, difference) == 0) < 3)
+results_peccary_placement <- wilcox.test(difference_capture_peccary$non, difference_capture_peccary$water, paired=TRUE)
+results_peccary_placement
+
+difference_capture_paca <- difference_capture_paca %>% filter(rowSums(select(., non, water, difference) == 0) < 3)
+results_paca_placement <- wilcox.test(difference_capture_paca$non, difference_capture_paca$water, paired=TRUE)
+results_paca_placement
+```
+
+***Analysis of similarity***
+
+Riparian vs. non-riparian
+
+```{r}
+##Analysis of Similarity
+
+presence_absence_reserve <- read.csv("presence_absence_reserve.csv")
+
+set.seed(100)
+
+#Sort data into presence/absence matrix and grouping variable (habitat)
+presence_absence_matrix_reserve <- presence_absence_reserve[,-1]
+habitat_reserve <- presence_absence_reserve[,1]
+
+#Grouping is by habitat type
+#Permutations is 999
+#Distance method is Bray-Curtis (default)
+anosim(x = presence_absence_matrix_reserve, 
+       grouping = habitat_reserve, 
+       permutations = 999,
+       distance = "bray")
+```
+
+Water vs. non-water
+
+```{r}
+##Prepare presence/absence matrix for each camera
+#Remove water cameras for which water dried up and broken cameras
+water_non_water_filtered <- water_non_water_raw %>%
+  filter(!(location == "P" & treatment == "water" & camera_name == "Ulama")) %>%
+  filter(!(location == "MV" & treatment == "water" & camera_name == "Ulama")) %>%
+  filter(!(location == "B" & treatment == "water" & camera_name == "Ulama")) %>%
+  filter(!(location == "MRD" & treatment == "water" & camera_name == "Chucha")) 
+
+#Convert data to presence/absence for each camera
+presence_absence_placement <- water_non_water_filtered %>%
+  
+  #Remove duplicates of species in the capture data for each camera
+  distinct(location, treatment, camera_name, species) %>%
+  
+  #Create one column for each species observed across all cameras
+  mutate(present = 1) %>%
+  pivot_wider(
+    id_cols = c(location, treatment, camera_name),
+    names_from = species,
+    values_from = present,
+    values_fill = 0
+  ) %>%
+  
+  #Remove unnecessary columns and those for cameras with no captures or unknown species
+  select(-any_of(c("location", "camera_name", "NA", "Unknown", "Pecari tajacu/Tayassu pecari")))
+```
+
+```{r}
+##Analysis of Similarity
+
+set.seed(100)
+
+#Sort data into presence/absence matrix and grouping variable (treatment)
+presence_absence_matrix_placement <- presence_absence_placement[,-1]
+habitat_placement <- presence_absence_placement %>% pull(treatment)
+
+#Remove cameras for which there are no captures
+yes_captures <- rowSums(presence_absence_matrix_placement) > 0
+
+#Remove these from both the matrix and habitat placement
+presence_absence_matrix_placement <- presence_absence_matrix_placement[yes_captures, , drop = FALSE]
+habitat_placement <- habitat_placement[yes_captures]
+
+#Grouping is by treatment type
+#Permutations is 999
+#Distance method is Bray-Curtis (default)
+anosim(x = presence_absence_matrix_placement, 
+       grouping = habitat_placement, 
+       permutations = 999,
+       distance = "bray")
+```
+
+Comparison of riparian/non-riparian and water/non-water
+
+```{r}
+##Create a combined dataframe for analysis
+#Rename columns of water/non-water df so they names are in line with those of riparian/non-riparian df
+colnames(presence_absence_matrix_placement) <- c("Collared.Peccary", "Lowland.Tapir", "Black.Agouti", "Nine.banded.Armadillo", "Spotted.Paca", "White.tailed.Deer", "Caluromys.Marmosa.Philander", "Brocket.Deer", "White.lipped.Peccary", "Ocelot", "Northern.Amazon.Red.Squirrel", "Southern.Tamandua", "Giant.Anteater", "Neotropical.Otter", "Common.Squirrel.Monkey", "Margarita.Island.Capuchin", "South.American.Coati")
+
+#Combine the two dfs
+presence_absence_matrix <- bind_rows(presence_absence_matrix_reserve, presence_absence_matrix_placement) %>%
+  mutate(across(everything(), ~ replace_na(.x, 0)))
+
+#Create a new vector for grouping
+habitat_reserve[] <- "reserve"
+habitat_placement[] <- "placement"
+habitat <- c(habitat_reserve, habitat_placement)
+```
+
+```{r}
+##Analysis of Similarity
+
+set.seed(100)
+
+#Grouping is by data set
+#Permutations is 999
+#Distance method is Bray-Curtis (default)
+anosim(x = presence_absence_matrix, 
+       grouping = habitat, 
+       permutations = 999,
+       distance = "bray")
+```
