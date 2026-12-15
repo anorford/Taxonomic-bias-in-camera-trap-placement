@@ -1,0 +1,57 @@
+﻿Column,Description
+,
+frequency_riparian,
+species,Common name of the species captured on the riparian cameras
+count,Number of independent (> 1 hour apart) captures of species over the full deployment of the riparian cameras
+,
+frequency_non_riparian,
+species,Common name of the species captured on the non-riparian cameras
+count,Number of independent (> 1 hour apart) captures of species over the full deployment of the non-riparian cameras
+,
+water_non_water,
+location,Name of the forest where camera trap was placed
+trial,Trial number for coding purposes
+treatment,Water or non-water
+camera_name,Name of the camera trap
+start_date,Date camera is placed
+start_time,Time camera is started
+end_date,Date camera is removed
+end_time,Time camera is removed
+camera_trap_days,"Duraion in days the camera is deployed, rounded down"
+date,Date of the independent video (> 30 min apart from the same species)
+time,Start time of the independent video (> 30 min apart from the same species)
+species,Scientific name of the species in the video
+notes,Notes
+,
+capture_rate_all_reserve,
+placename,Name of the forest where the camera trap was placed
+habitat,Riparian or non-riparian
+n_days,"Duration in days the camera is deployed, rounded down"
+avg_capture_rate,Average number of independent (> 1 hour apart for the same species) captures of species per day
+,
+tapir_capture_rate_reserve,
+placename,Name of the forest where the camera trap was placed
+habitat,Riparian or non-riparian
+n_days,"Duration in days the camera is deployed, rounded down"
+avg_capture_rate,Average number of independent (> 1 hour apart) captures of tapir per day
+,
+agouti_capture_rate_reserve,
+placename,Name of the forest where the camera trap was placed
+habitat,Riparian or non-riparian
+n_days,"Duration in days the camera is deployed, rounded down"
+avg_capture_rate,Average number of independent (> 1 hour apart) captures of agoutis per day
+,
+peccary_capture_rate_reserve,
+placename,Name of the forest where the camera trap was placed
+habitat,Riparian or non-riparian
+n_days,"Duration in days the camera is deployed, rounded down"
+avg_capture_rate,Average number of independent (> 1 hour apart) captures of collared peccaries per day
+,
+paca_capture_rate_reserve,
+placename,Name of the forest where the camera trap was placed
+habitat,Riparian or non-riparian
+n_days,"Duration in days the camera is deployed, rounded down"
+avg_capture_rate,Average number of independent (> 1 hour apart) captures of collared pacas per day
+,
+presence_absence_reserve,
+The presence (1) or absence (0) of each species for the full deployment of each camera,
